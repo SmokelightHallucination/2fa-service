@@ -1,0 +1,6 @@
+services:
+  api:
+    environment:
+      - DEMO_MODE=true
+      - ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000
+      - APP_SECRET_KEY=demo-secret-key
