@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>2FA Admin Panel</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body { font-family: 'Segoe UI', monospace; background: #1e1e1e; color: #d4d4d4; min-height: 100vh; }
+
+    header {
+      background: #252526; border-bottom: 1px solid #3c3c3c;
+      padding: 16px 32px; display: flex; align-items: center; gap: 12px;
+    }
+    header h1 { font-size: 18px; color: #569cd6; }
+    .badge { font-size: 11px; background: #0e639c; color: #fff; padding: 2px 8px; border-radius: 10px; }
+    .spacer { flex: 1; }
+    #health-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+    #health-dot.ok  { background: #4ec9b0; }
+    #health-dot.err { background: #f44747; }
+    #health-label { font-size: 12px; color: #888; }
+
+    main { max-width: 960px; margin: 28px auto; padding: 0 24px; display: grid; grid-template-columns: 340px 1fr; gap: 20px; }
+
+    .card { background: #252526; border: 1px solid #3c3c3c; border-radius: 6px; padding: 18px; }
+    .card-title { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 14px; }
+
+    input { width: 100%; background: #3c3c3c; border: 1px solid #555; color: #d4d4d4; padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; margin-bottom: 8px; }
+    input:focus { border-color: #569cd6; }
+
+    button { background: #0e639c; color: #fff; border: none; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    button:hover { background: #1177bb; }
+    button.danger  { background: #6e1c1c; }
+    button.danger:hover { background: #922b2b; }
+    button.ghost   { background: transparent; border: 1px solid #555; color: #d4d4d4; }
+    button.ghost:hover { background: #3c3c3c; }
+    button.full    { width: 100%; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: #666; padding: 6px 8px; border-bottom: 1px solid #3c3c3c; font-weight: normal; font-size: 11px; text-transform: uppercase; }
+    td { padding: 9px 8px; border-bottom: 1px solid #2a2a2a; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover td { background: #2e2e2e; }
+    tbody tr.active td { background: #1a2d3e; }
+
+    .pill { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 10px; background: #3c3c3c; color: #9cdcfe; }
+
+    .msg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+    .ok  { color: #4ec9b0; }
+    .err { color: #f44747; }
+
+    .detail-title { font-size: 13px; color: #dcdcaa; font-weight: 600; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .device-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #2a2a2a; font-size: 12px; }
+    .device-row:last-child { border-bottom: none; }
+    .device-label { color: #d4d4d4; }
+    .device-token { color: #555; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+
+    .divider { height: 1px; background: #3c3c3c; margin: 14px 0; }
+    .row { display: flex; gap: 6px; }
+    .row input { margin-bottom: 0; }
+
+    .empty-state { color: #555; font-size: 13px; text-align: center; padding: 24px 0; }
+    #detail-panel { display: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>2FA Admin Panel</h1>
+  <span class="badge">localhost:8000</span>
+  <div class="spacer"></div>
+  <div id="health-dot"></div>
+  <span id="health-label">проверяю...</span>
+</header>
+
+<main>
+
+  <!-- Левая колонка: список пользователей -->
+  <div>
+    <div class="card">
+      <div class="card-title">Пользователи <span id="user-count" class="pill">0</span></div>
+      <table>
+        <thead>
+          <tr><th>user_id</th><th>Устройств</th></tr>
+        </thead>
+        <tbody id="users-body">
+          <tr><td colspan="2" class="empty-state">Загрузка...</td></tr>
+        </tbody>
+      </table>
+      <div class="msg" id="users-msg"></div>
+      <div class="divider"></div>
+      <div class="card-title">Добавить пользователя</div>
+      <input id="reg-uid" placeholder="user_id">
+      <input id="reg-token" placeholder="FCM токен (опционально)">
+      <input id="reg-label" placeholder="Метка устройства (опционально)">
+      <button class="full" onclick="registerUser()">Зарегистрировать</button>
+      <div class="msg" id="reg-msg"></div>
+    </div>
+  </div>
+
+  <!-- Правая колонка: детали пользователя -->
+  <div>
+    <div class="card" id="detail-panel">
+      <div class="detail-title">
+        <span id="detail-uid"></span>
+        <div style="display:flex;gap:6px">
+          <button class="ghost" onclick="sendPush()">Отправить push</button>
+          <button class="danger" onclick="deleteUser()">Удалить</button>
+        </div>
+      </div>
+
+      <div class="card-title">Устройства</div>
+      <div id="devices-list"><div class="empty-state">Нет устройств</div></div>
+      <div class="msg" id="dev-msg"></div>
+
+      <div class="divider"></div>
+      <div class="card-title">Привязать устройство</div>
+      <input id="new-token" placeholder="FCM токен">
+      <div class="row">
+        <input id="new-label" placeholder="Метка">
+        <button onclick="addDevice()">Добавить</button>
+      </div>
+      <div class="msg" id="add-msg"></div>
+
+      <div class="divider"></div>
+      <div class="card-title">Push-уведомление</div>
+      <div class="msg" id="push-msg"></div>
+    </div>
+
+    <div class="card" id="empty-panel" style="color:#555;font-size:13px;text-align:center;padding:40px 0;">
+      Выбери пользователя слева
+    </div>
+  </div>
+
+</main>
+
+<script>
+  const API = 'http://localhost:8000';
+  let currentUid = '';
+  let allUsers = [];
+
+  async function apiFetch(method, path, body) {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    try {
+      const r = await fetch(API + path, opts);
+      return { ok: r.ok, status: r.status, data: await r.json() };
+    } catch (e) {
+      return { ok: false, status: 0, data: { detail: 'Нет соединения с сервером' } };
+    }
+  }
+
+  function setMsg(id, text, ok) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = 'msg ' + (ok ? 'ok' : 'err');
+  }
+
+  // ---------- health ----------
+  async function checkHealth() {
+    const { ok, data } = await apiFetch('GET', '/health');
+    const dot   = document.getElementById('health-dot');
+    const label = document.getElementById('health-label');
+    if (ok && data.status === 'ok') {
+      dot.className = 'ok';
+      label.textContent = data.demo_mode ? 'demo mode' : 'online';
+    } else {
+      dot.className = 'err';
+      label.textContent = 'offline';
+    }
+  }
+
+  // ---------- список пользователей ----------
+  async function loadUsers() {
+    const { ok, data } = await apiFetch('GET', '/admin/users');
+    if (!ok) { setMsg('users-msg', data.detail || 'Ошибка загрузки', false); return; }
+
+    allUsers = data.users;
+    document.getElementById('user-count').textContent = data.total;
+
+    const tbody = document.getElementById('users-body');
+    if (!data.users.length) {
+      tbody.innerHTML = '<tr><td colspan="2" class="empty-state">Нет пользователей</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.users.map(u => `
+      <tr onclick="selectUser('${u.user_id}')" id="row-${u.user_id}">
+        <td>${u.user_id}</td>
+        <td><span class="pill">${u.device_count}</span></td>
+      </tr>
+    `).join('');
+  }
+
+  // ---------- выбор пользователя ----------
+  async function selectUser(uid) {
+    currentUid = uid;
+    document.querySelectorAll('tbody tr').forEach(r => r.classList.remove('active'));
+    const row = document.getElementById(`row-${uid}`);
+    if (row) row.classList.add('active');
+
+    document.getElementById('detail-panel').style.display = 'block';
+    document.getElementById('empty-panel').style.display  = 'none';
+    document.getElementById('detail-uid').textContent = uid;
+    document.getElementById('dev-msg').textContent = '';
+    document.getElementById('add-msg').textContent = '';
+    document.getElementById('push-msg').textContent = '';
+
+    await loadDevices();
+  }
+
+  async function loadDevices() {
+    const { ok, data } = await apiFetch('GET', `/admin/devices/${currentUid}`);
+    if (!ok) { setMsg('dev-msg', data.detail, false); return; }
+
+    const container = document.getElementById('devices-list');
+    if (!data.devices.length) {
+      container.innerHTML = '<div class="empty-state">Нет привязанных устройств</div>';
+      return;
+    }
+    container.innerHTML = data.devices.map(d => `
+      <div class="device-row">
+        <div>
+          <div class="device-label">${d.label || '(без метки)'}</div>
+          <div class="device-token" title="${d.token}">${d.token}</div>
+        </div>
+        <button class="danger" onclick="removeDevice('${d.token}')">✕</button>
+      </div>
+    `).join('');
+  }
+
+  // ---------- действия ----------
+  async function registerUser() {
+    const uid   = document.getElementById('reg-uid').value.trim();
+    const token = document.getElementById('reg-token').value.trim();
+    const label = document.getElementById('reg-label').value.trim();
+    if (!uid) return setMsg('reg-msg', 'Введи user_id', false);
+
+    const { ok, data } = await apiFetch('POST', '/auth/register', {
+      user_id: uid, device_token: token, device_label: label
+    });
+    setMsg('reg-msg', ok ? `Пользователь ${uid} создан` : (data.detail || 'Ошибка'), ok);
+    if (ok) {
+      document.getElementById('reg-uid').value = '';
+      document.getElementById('reg-token').value = '';
+      document.getElementById('reg-label').value = '';
+      await loadUsers();
+      selectUser(uid);
+    }
+  }
+
+  async function addDevice() {
+    const token = document.getElementById('new-token').value.trim();
+    const label = document.getElementById('new-label').value.trim();
+    if (!token) return setMsg('add-msg', 'Введи FCM токен', false);
+
+    const { ok, data } = await apiFetch(
+      'POST',
+      `/admin/devices/add?user_id=${encodeURIComponent(currentUid)}&device_token=${encodeURIComponent(token)}&label=${encodeURIComponent(label)}`
+    );
+    setMsg('add-msg', ok ? 'Устройство добавлено' : (data.detail || 'Ошибка'), ok);
+    if (ok) {
+      document.getElementById('new-token').value = '';
+      document.getElementById('new-label').value = '';
+      await loadDevices();
+      await loadUsers();
+    }
+  }
+
+  async function removeDevice(token) {
+    const { ok, data } = await apiFetch('DELETE', '/admin/devices/remove', {
+      user_id: currentUid, device_token: token
+    });
+    setMsg('dev-msg', ok ? 'Устройство удалено' : (data.detail || 'Ошибка'), ok);
+    if (ok) { await loadDevices(); await loadUsers(); }
+  }
+
+  async function deleteUser() {
+    if (!confirm(`Удалить пользователя "${currentUid}"?`)) return;
+    const { ok, data } = await apiFetch('DELETE', `/admin/users/${currentUid}`);
+    if (ok) {
+      document.getElementById('detail-panel').style.display = 'none';
+      document.getElementById('empty-panel').style.display  = 'block';
+      currentUid = '';
+      await loadUsers();
+    } else {
+      setMsg('dev-msg', data.detail || 'Ошибка', false);
+    }
+  }
+
+  async function sendPush() {
+    const { ok, data } = await apiFetch('POST', '/auth/push/send', { user_id: currentUid });
+    setMsg('push-msg', ok ? `Push отправлен` : (data.detail || 'Ошибка'), ok);
+  }
+
+  // ---------- инициализация ----------
+  (async () => {
+    await checkHealth();
+    await loadUsers();
+    setInterval(checkHealth, 15000);
+  })();
+</script>
+</body>
+</html>
