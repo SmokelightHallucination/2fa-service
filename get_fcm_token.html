@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Получить FCM токен</title>
+  <style>
+    body { font-family: monospace; max-width: 700px; margin: 40px auto; padding: 20px; background: #1e1e1e; color: #d4d4d4; }
+    h2 { color: #569cd6; }
+    button { background: #0e639c; color: white; border: none; padding: 10px 20px; cursor: pointer; font-size: 14px; border-radius: 4px; }
+    button:hover { background: #1177bb; }
+    #token { background: #252526; border: 1px solid #444; padding: 12px; margin-top: 16px; word-break: break-all; border-radius: 4px; }
+    #status { color: #4ec9b0; margin-top: 10px; }
+    #error  { color: #f44747; margin-top: 10px; }
+    label   { display: block; margin-top: 12px; color: #9cdcfe; }
+    input   { width: 100%; box-sizing: border-box; background: #3c3c3c; border: 1px solid #555; color: #d4d4d4; padding: 6px 8px; border-radius: 4px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h2>Шаг 1 — Заполни Firebase Web App Config</h2>
+  <p>Firebase Console → Project Settings → General → Your apps → Web app → Config</p>
+
+  <label>apiKey
+    <input id="apiKey" value="AIzaSyBGnUen9rdT7h1nxGsPzuvjJadB3EU_Hok">
+  </label>
+  <label>messagingSenderId
+    <input id="senderId" value="914939673355">
+  </label>
+  <label>appId
+    <input id="appId" value="1:914939673355:web:20821bd1a6361d1205800e">
+  </label>
+  <label>VAPID key — нужно сгенерировать: Project Settings → Cloud Messaging → Web Push certificates → Generate key pair
+    <input id="vapidKey" placeholder="BNb...">
+  </label>
+
+  <br><br>
+  <button onclick="getToken()">Получить FCM токен</button>
+
+  <div id="status"></div>
+  <div id="error"></div>
+  <div id="token"></div>
+
+  <h2 style="margin-top:40px">Шаг 2 — Зарегистрируй пользователя с этим токеном</h2>
+  <pre id="curl_register"></pre>
+
+  <h2>Шаг 3 — Отправь push</h2>
+  <pre id="curl_push"></pre>
+
+  <script type="module">
+    window.getToken = async function () {
+      const status = document.getElementById('status');
+      const error  = document.getElementById('error');
+      const tokenDiv = document.getElementById('token');
+      status.textContent = '';
+      error.textContent  = '';
+      tokenDiv.textContent = '';
+
+      const apiKey   = document.getElementById('apiKey').value.trim();
+      const senderId = document.getElementById('senderId').value.trim();
+      const appId    = document.getElementById('appId').value.trim();
+      const vapidKey = document.getElementById('vapidKey').value.trim();
+
+      if (!apiKey || !senderId || !appId || !vapidKey) {
+        error.textContent = 'Заполни все поля!';
+        return;
+      }
+
+      try {
+        status.textContent = 'Инициализирую Firebase...';
+
+        const { initializeApp }          = await import('https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js');
+        const { getMessaging, getToken } = await import('https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging.js');
+
+        const app = initializeApp({
+          apiKey,
+          messagingSenderId: senderId,
+          appId,
+          projectId: 'fa-project-fd9a0',
+        });
+
+        status.textContent = 'Запрашиваю разрешение на уведомления...';
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          error.textContent = 'Разрешение на уведомления отклонено. Разреши в настройках браузера.';
+          return;
+        }
+
+        status.textContent = 'Получаю FCM токен...';
+        const messaging = getMessaging(app);
+        const token = await getToken(messaging, { vapidKey });
+
+        status.textContent = '✓ Токен получен:';
+        tokenDiv.textContent = token;
+
+        document.getElementById('curl_register').textContent =
+`curl -X POST http://localhost:8000/auth/register \\
+  -H "Content-Type: application/json" \\
+  -d '{"user_id":"my_user","device_token":"${token}","device_label":"Chrome"}'`;
+
+        document.getElementById('curl_push').textContent =
+`curl -X POST http://localhost:8000/auth/push/send \\
+  -H "Content-Type: application/json" \\
+  -d '{"user_id":"my_user"}'`;
+
+      } catch (e) {
+        error.textContent = 'Ошибка: ' + e.message;
+      }
+    };
+  </script>
+</body>
+</html>
